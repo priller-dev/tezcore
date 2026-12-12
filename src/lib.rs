@@ -97,3 +97,107 @@ impl Packet {
         })
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn encode_decode_all_packet_types() {
+        let packets = vec![
+            Packet::Data {
+                seq: 1000,
+                payload: vec![1, 2],
+            },
+            Packet::Ack { ack: 1000 },
+            Packet::Fin { seq: 1000 },
+        ];
+        for packet in packets {
+            assert_eq!(
+                packet,
+                Packet::decode(&packet.encode().unwrap()).unwrap(),
+                "encode decode unequal for {:#?}",
+                packet
+            );
+        }
+    }
+
+    #[test]
+    fn golden_bytes_all_packet_types() {
+        let packets_raw_be = vec![
+            vec![0xff, 0x11, 0x40, 0x10, 0x15, 0x96], // Data Packet
+            vec![0xfe, 0x80, 0x2f, 0xfe, 0xc2],       // Ack Packet
+            vec![0xfd, 0xa4, 0xef, 0x3b, 0x3e],       // Fin Packet
+        ];
+
+        let expected_packets = vec![
+            Packet::Data {
+                seq: 289411093,
+                payload: vec![150],
+            },
+            Packet::Ack { ack: 2150629058 },
+            Packet::Fin { seq: 2767141694 },
+        ];
+
+        for (packet_raw_be, packet) in packets_raw_be.into_iter().zip(expected_packets.into_iter())
+        {
+            assert_eq!(Packet::decode(&packet_raw_be).unwrap(), packet);
+            assert_eq!(packet.encode().unwrap(), packet_raw_be);
+        }
+    }
+
+    #[test]
+    fn unknown_type_byte_decode_rejected() {
+        let packet_raw_be = &[0x30, 0x01, 0x01, 0x01, 0x01];
+
+        assert!(Packet::decode(packet_raw_be).is_err());
+    }
+
+    #[test]
+    fn data_packet_without_payload_rejected() {
+        let packet_raw_be = &[0xff, 0x01, 0x01, 0x01, 0x01];
+
+        assert!(Packet::decode(packet_raw_be).is_err());
+    }
+
+    #[test]
+    fn extra_byte_in_data_packet_header_goes_into_payload() {
+        let packet_raw_be = &[0xff, 0x01, 0x01, 0x01, 0x01, 0x01];
+        let packet = Packet::Data {
+            seq: 16843009,
+            payload: vec![0x01],
+        };
+
+        assert_eq!(Packet::decode(packet_raw_be).unwrap(), packet);
+    }
+
+    #[test]
+    fn extra_byte_in_ack_packet_header_rejected() {
+        let packet_raw_be = &[0xfe, 0x01, 0x01, 0x01, 0x01, 0x01];
+
+        assert!(Packet::decode(packet_raw_be).is_err());
+    }
+
+    #[test]
+    fn extra_byte_in_fin_packet_header_rejected() {
+        let packet_raw_be = &[0xfd, 0x01, 0x01, 0x01, 0x01, 0x01];
+
+        assert!(Packet::decode(packet_raw_be).is_err());
+    }
+
+    #[test]
+    fn shorter_than_min_packet_size_decode_rejected() {
+        let packet_raw_be = &[0xff];
+
+        assert!(Packet::decode(packet_raw_be).is_err());
+    }
+
+    #[test]
+    fn bigger_than_max_packet_size_decode_rejected() {
+        let header_raw_be = [0xff, 0x01, 0x01, 0x01, 0x01].as_slice();
+        let data_raw = [0xfe_u8; 1996].as_slice();
+
+        let packet_raw_be = [header_raw_be, data_raw].concat();
+        assert!(Packet::decode(&packet_raw_be).is_err());
+    }
+}

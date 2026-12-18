@@ -18,7 +18,7 @@ impl TryFrom<u8> for PacketKind {
             0xff => Ok(PacketKind::Data),
             0xfe => Ok(PacketKind::Ack),
             0xfd => Ok(PacketKind::Fin),
-            ..0xfd => bail!("Not supported packet type"),
+            ..0xfd => bail!("Unsupported packet type: {:#04x}", value),
         }
     }
 }
